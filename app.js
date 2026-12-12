@@ -15,8 +15,15 @@ let areaRows = [];
 const live = panelApi.configured;
 let ownerAuthorized = false;
 if (live) { REPORTS = []; document.querySelector('.side-nav').hidden = true; document.querySelector('.demo-banner').hidden = true; document.querySelector('[data-view="formulario"]').hidden = true; }
-const currentColor = (name) => areaRows.find((item) => item.projeto === name)?.cor || 'cinza';
-const colorLabel = { cinza:'Cinza', vermelho:'Vermelho', amarelo:'Amarelo', verde:'Verde' };
+const DAY = 86400000, GREEN_DAYS = 30, STALE_DAYS = 3;
+const areaRow = (name) => areaRows.find((item) => item.projeto === name) || {};
+const greenUntil = (row) => new Date(Date.parse(row.confirmado_em) + GREEN_DAYS * DAY);
+// An old confirmation no longer counts as green; the stored colour is left untouched.
+const currentColor = (name) => { const row = areaRow(name); return row.cor === 'verde' && greenUntil(row) < Date.now() ? 'vencido' : row.cor || 'cinza'; };
+const ageDays = (report) => report.created && !['Resolvido', 'Fechado'].includes(report.progress) ? Math.floor((Date.now() - Date.parse(report.created)) / DAY) : 0;
+const idle = (report) => report.owner === 'A definir' ? ageDays(report) : 0;
+const ageText = (report) => { const days = ageDays(report); return days < 1 ? '' : ` · ${report.owner === 'A definir' ? 'sem responsável' : 'aberto'} há ${days} dia${days === 1 ? '' : 's'}`; };
+const colorLabel = { cinza:'Cinza', vermelho:'Vermelho', amarelo:'Amarelo', verde:'Verde', vencido:'Conferir de novo' };
 
 function heading(kicker, title, description) {
   return `<div class="page-head"><div><p class="eyebrow">${kicker}</p><h1>${title}</h1><p>${description}</p></div><span class="head-note">Atualização após confirmação humana</span></div>`;
@@ -25,17 +32,18 @@ function reportCard(report) {
   const priority = CLASS[report.priority] || 'low';
   return `<button class="report priority-${priority}" data-report="${report.id}" aria-label="Abrir relato de ${esc(report.area)}: ${esc(report.title)}">
     <span class="report-stripe"></span><span class="report-body"><span class="report-top"><span class="report-title">${esc(report.title)}</span><span class="tag ${priority}">Prioridade ${LABELS[report.priority]}</span></span>
-    <span class="report-text">${esc(report.area)} · ${esc(report.kind)} · ${esc(report.impact)}</span><span class="report-meta">${esc(report.source)} · ${esc(report.when)} · ${esc(report.progress)}</span></span><span class="report-end" aria-hidden="true">→</span></button>`;
+    <span class="report-text">${esc(report.area)} · ${esc(report.kind)} · ${esc(report.impact)}</span><span class="report-meta">${esc(report.source)} · ${esc(report.when)} · ${esc(report.progress)}${ageText(report)}</span></span><span class="report-end" aria-hidden="true">→</span></button>`;
 }
 function areaCard(name) {
   const count = REPORTS.filter((report) => report.area === name && report.progress !== 'Resolvido').length;
   const color = currentColor(name);
-  return `<button type="button" class="area" data-area="${esc(name)}"><span class="area-top"><strong>${esc(name)}</strong><span class="tag gray">${colorLabel[color]}</span></span><small>${color === 'cinza' ? 'Não conferido' : 'Estado confirmado'}</small><span class="area-bottom"><span>${count} relato${count === 1 ? '' : 's'}${live ? '' : ' ilustrativo' + (count === 1 ? '' : 's')}</span><b>Ver área →</b></span></button>`;
+  return `<button type="button" class="area" data-area="${esc(name)}"><span class="area-top"><strong>${esc(name)}</strong><span class="tag gray">${colorLabel[color]}</span></span><small>${color === 'cinza' ? 'Não conferido' : color === 'vencido' ? 'O verde venceu' : color === 'verde' ? `Verde até ${greenUntil(areaRow(name)).toLocaleDateString('pt-BR')}` : 'Estado confirmado'}</small><span class="area-bottom"><span>${count} relato${count === 1 ? '' : 's'}${live ? '' : ' ilustrativo' + (count === 1 ? '' : 's')}</span><b>Ver área →</b></span></button>`;
 }
 function overview() {
+  const stale = REPORTS.filter((r) => idle(r) > STALE_DAYS).length;
   return `${heading('Só para Joabe', 'O que precisa da sua atenção', 'Relatos chegam dos aplicativos da equipe. Você acompanha, atribui e confirma o estado de cada área.')}
-    <section class="stats" aria-label="Resumo"><div class="stat alert"><b>${REPORTS.filter(r=>r.priority==='alta').length}</b><span>Prioridade alta sugerida</span></div><div class="stat"><b>${REPORTS.filter(r=>r.progress==='Novo').length}</b><span>Relatos novos</span></div><div class="stat"><b>${AREAS.filter(n=>currentColor(n)==='cinza').length}</b><span>Áreas não conferidas</span></div></section>
-    <div class="section-heading"><h2>Relatos para avaliar</h2><button class="plain-action" data-view="relatos">Ver todos →</button></div><div class="report-list">${REPORTS.length ? REPORTS.slice().sort((a,b) => ({alta:0,média:1,baixa:2,pendente:3}[a.priority] - {alta:0,média:1,baixa:2,pendente:3}[b.priority])).map(reportCard).join('') : '<p>Nenhum relato recebido.</p>'}</div>
+    <section class="stats" aria-label="Resumo"><div class="stat alert"><b>${REPORTS.filter(r=>r.priority==='alta').length}</b><span>Prioridade alta sugerida</span></div><div class="stat"><b>${REPORTS.filter(r=>r.progress==='Novo').length}</b><span>Relatos novos</span></div><div class="stat"><b>${AREAS.filter(n=>['cinza','vencido'].includes(currentColor(n))).length}</b><span>Áreas não conferidas</span></div></section>
+    <div class="section-heading"><h2>Relatos para avaliar</h2><button class="plain-action" data-view="relatos">Ver todos →</button></div>${stale ? `<p role="status"><strong>${stale} relato${stale === 1 ? ' parado' : 's parados'} há mais de ${STALE_DAYS} dias sem responsável.</strong></p>` : ''}<div class="report-list">${REPORTS.length ? REPORTS.slice().sort((a,b) => (idle(b) > STALE_DAYS ? idle(b) : 0) - (idle(a) > STALE_DAYS ? idle(a) : 0) || ({alta:0,média:1,baixa:2,pendente:3}[a.priority] - {alta:0,média:1,baixa:2,pendente:3}[b.priority])).map(reportCard).join('') : '<p>Nenhum relato recebido.</p>'}</div>
     <div class="section-heading"><h2>Situação das áreas</h2><button class="plain-action" data-view="areas">Ver todas →</button></div><div class="areas-grid">${AREAS.slice(0,4).map(areaCard).join('')}</div>
     <section class="flow"><h2>Como um relato chega aqui</h2><ol><li><strong>A pessoa relata no aplicativo em que trabalha.</strong> O aplicativo registra autor, data e área.</li><li><strong>Codex ou Claude sugere a prioridade.</strong> Você pode corrigir a sugestão e atribuir quem vai resolver.</li><li><strong>Você confirma a cor da área.</strong> Resolver um relato não altera a cor sozinho.</li></ol></section>`;
 }
@@ -81,7 +89,7 @@ async function loadLive() {
   try {
     if (await panelApi.owner() !== true) { panelApi.logout(); return loginScreen('Este login não tem acesso ao painel.'); }
     const [reports,areas] = await Promise.all([panelApi.reports(),panelApi.areas()]);
-    REPORTS = reports.map((row) => ({ id:row.id, area:row.area || 'A classificar', source:({receiving:'App da Conferência',delivery:'App de Entregas',schedule:'App da Agenda'})[row.source_app], kind:({error:'Erro',workflow_issue:'Problema',improvement:'Melhoria'})[row.kind], title:row.description.slice(0,70), description:row.description, impact:({blocked:'Impediu a tarefa',delayed:'Atrasou a tarefa',workaround:'Conseguiu continuar de outro jeito',no_impact:'Sem impacto'})[row.impact], priority:({high:'alta',medium:'média',low:'baixa'})[row.confirmed_priority || row.suggested_priority] || 'pendente', reason:row.suggestion_reason || 'Ainda não avaliado.', reporter:row.reporter_label || 'Usuário identificado', when:new Date(row.created_at).toLocaleString('pt-BR'), owner:row.assignee || 'A definir', progress:({new:'Novo',reviewing:'Em análise',assigned:'Atribuído',resolved:'Resolvido',closed:'Fechado'})[row.report_status] }));
+    REPORTS = reports.map((row) => ({ id:row.id, created:row.created_at, area:row.area || 'A classificar', source:({receiving:'App da Conferência',delivery:'App de Entregas',schedule:'App da Agenda'})[row.source_app], kind:({error:'Erro',workflow_issue:'Problema',improvement:'Melhoria'})[row.kind], title:row.description.slice(0,70), description:row.description, impact:({blocked:'Impediu a tarefa',delayed:'Atrasou a tarefa',workaround:'Conseguiu continuar de outro jeito',no_impact:'Sem impacto'})[row.impact], priority:({high:'alta',medium:'média',low:'baixa'})[row.confirmed_priority || row.suggested_priority] || 'pendente', reason:row.suggestion_reason || 'Ainda não avaliado.', reporter:row.reporter_label || 'Usuário identificado', when:new Date(row.created_at).toLocaleString('pt-BR'), owner:row.assignee || 'A definir', progress:({new:'Novo',reviewing:'Em análise',assigned:'Atribuído',resolved:'Resolvido',closed:'Fechado'})[row.report_status] }));
     areaRows = areas; $('#nav-count').textContent = String(reports.length);
     ownerAuthorized = true; document.querySelector('.side-nav').hidden = false; render();
   } catch (error) { loginScreen(error.message); }
