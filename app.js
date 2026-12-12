@@ -93,7 +93,7 @@ function render() {
   if (selected?.type === 'report') preselect();
 }
 function loginScreen(message = '') {
-  ownerAuthorized = false; document.querySelector('.side-nav').hidden = true;
+  ownerAuthorized = false; document.querySelector('.side-nav').hidden = true; $('#refresh').hidden = true;
   $('#main').innerHTML = `<div class="detail-wrap"><form id="panel-login" class="detail-card example-form"><p class="eyebrow">Acesso privado</p><h1>Entrar no Painel Talento</h1><p>Use seu login da Talento.</p>${message ? `<p role="alert">${esc(message)}</p>` : ''}<label>E-mail<input type="email" name="email" autocomplete="username" required></label><label>Senha<input type="password" name="password" autocomplete="current-password" required></label><button class="form-submit login-submit" type="submit">Entrar</button></form></div>`;
 }
 async function loadLive() {
@@ -103,9 +103,14 @@ async function loadLive() {
     const [reports,areas] = await Promise.all([panelApi.reports(),panelApi.areas()]);
     REPORTS = reports.map((row) => ({ id:row.id, created:row.created_at, blocked:row.impact==='blocked', status:row.report_status, rawPriority:row.confirmed_priority || row.suggested_priority, area:row.area || 'A classificar', source:({receiving:'App da Conferência',delivery:'App de Entregas',schedule:'App da Agenda'})[row.source_app], kind:({error:'Erro',workflow_issue:'Problema',improvement:'Melhoria'})[row.kind], title:row.description.slice(0,70), description:row.description, impact:({blocked:'Impediu a tarefa',delayed:'Atrasou a tarefa',workaround:'Conseguiu continuar de outro jeito',no_impact:'Sem impacto'})[row.impact], priority:({high:'alta',medium:'média',low:'baixa'})[row.confirmed_priority || row.suggested_priority] || 'pendente', reason:row.suggestion_reason || 'Ainda não avaliado.', reporter:row.reporter_label || 'Usuário identificado', when:new Date(row.created_at).toLocaleString('pt-BR'), owner:row.assignee || 'A definir', progress:({new:'Novo',reviewing:'Em análise',assigned:'Atribuído',resolved:'Resolvido',closed:'Fechado'})[row.report_status] }));
     areaRows = areas; $('#nav-count').textContent = String(reports.length);
-    ownerAuthorized = true; document.querySelector('.side-nav').hidden = false; render();
-  } catch (error) { loginScreen(error.message); }
+    ownerAuthorized = true; document.querySelector('.side-nav').hidden = false; $('#refresh').hidden = false; render();
+  } catch (error) { if (ownerAuthorized && panelApi.loggedIn()) alert('Não deu para atualizar: ' + error.message); else loginScreen(error.message); }
 }
+$('#refresh')?.addEventListener('click', async (event) => {
+  const button = event.currentTarget; button.disabled = true; button.textContent = 'Atualizando…';
+  await loadLive();
+  button.disabled = false; button.textContent = '↻ Atualizar';
+});
 document.addEventListener('submit', async (event) => {
   if (event.target.id === 'panel-login') {
     event.preventDefault(); const values = new FormData(event.target);
