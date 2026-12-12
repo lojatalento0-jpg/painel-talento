@@ -15,6 +15,15 @@ let areaRows = [];
 const live = panelApi.configured;
 let ownerAuthorized = false;
 if (live) { REPORTS = []; document.querySelector('.side-nav').hidden = true; document.querySelector('.demo-banner').hidden = true; document.querySelector('[data-view="formulario"]').hidden = true; }
+// Horário de pico (hora do celular): edite aqui.
+const PEAK = [['07:30', '09:00'], ['13:30', '15:00']];
+const isPeak = (created) => { if (!created) return false; const hm = new Date(created).toTimeString().slice(0, 5); return PEAK.some(([from, to]) => hm >= from && hm <= to); };
+const SOURCES = [['', 'Todos'], ['schedule', 'Agenda'], ['delivery', 'Motoristas']];
+let sourceFilter = '';
+const bySource = (report) => !sourceFilter || report.sourceApp === sourceFilter;
+const filterBar = () => `<div class="filters" role="group" aria-label="Origem">${SOURCES.map(([key, label]) => `<button type="button" data-src="${key}" aria-pressed="${sourceFilter === key}">${label}</button>`).join('')}</div>`;
+const context = (report) => report.screen || report.lastButton ? `Tela: ${report.screen || '—'} · Último toque: ${report.lastButton || '—'}` : '';
+const summaryForAI = (r) => `App: ${r.source} | Tipo: ${r.kind} | Impacto: ${r.impact} | Onde: ${r.screen || 'não informado'} (Último botão: ${r.lastButton || 'não informado'}) | Data/Hora: ${r.when} | Descrição: ${r.description}`;
 const DAY = 86400000, GREEN_DAYS = 30, STALE_DAYS = 3;
 const areaRow = (name) => areaRows.find((item) => item.projeto === name) || {};
 const greenUntil = (row) => new Date(Date.parse(row.confirmado_em) + GREEN_DAYS * DAY);
@@ -32,7 +41,7 @@ function reportCard(report) {
   const priority = CLASS[report.priority] || 'low';
   return `<button class="report priority-${priority}" data-report="${report.id}" aria-label="Abrir relato de ${esc(report.area)}: ${esc(report.title)}">
     <span class="report-stripe"></span><span class="report-body"><span class="report-top"><span class="report-title">${esc(report.title)}</span><span class="tag ${priority}">Prioridade ${LABELS[report.priority]}</span></span>
-    <span class="report-text">${esc(report.area)} · ${esc(report.kind)} · ${esc(report.impact)}</span><span class="report-meta">${esc(report.source)} · ${esc(report.when)} · ${esc(report.progress)}${ageText(report)}</span></span><span class="report-end" aria-hidden="true">→</span></button>`;
+    <span class="report-text">${esc(report.area)} · ${esc(report.kind)} · ${esc(report.impact)}</span>${context(report) ? `<span class="report-context">${esc(context(report))}</span>` : ''}<span class="report-meta">${esc(report.source)} · ${esc(report.when)} · ${esc(report.progress)}${ageText(report)}${isPeak(report.created) ? ' <span class="peak">Horário de pico</span>' : ''}</span></span><span class="report-end" aria-hidden="true">→</span></button>`;
 }
 function areaCard(name) {
   const count = REPORTS.filter((report) => report.area === name && report.progress !== 'Resolvido').length;
@@ -50,12 +59,12 @@ function overview() {
   const stale = REPORTS.filter((r) => idle(r) > STALE_DAYS).length;
   return `${stuckStrip()}${heading('Só para Joabe', 'O que precisa da sua atenção', 'Relatos chegam dos aplicativos da equipe. Você acompanha, atribui e confirma o estado de cada área.')}
     <section class="stats" aria-label="Resumo"><div class="stat alert"><b>${openReports().filter(r=>r.priority==='alta').length}</b><span>Prioridade alta sugerida</span></div><div class="stat"><b>${REPORTS.filter(r=>r.progress==='Novo').length}</b><span>Relatos novos</span></div><div class="stat"><b>${AREAS.filter(n=>['cinza','vencido'].includes(currentColor(n))).length}</b><span>Áreas não conferidas</span></div></section>
-    <div class="section-heading"><h2>Relatos para avaliar</h2><button class="plain-action" data-view="relatos">Ver todos →</button></div>${stale ? `<p role="status"><strong>${stale} relato${stale === 1 ? ' parado' : 's parados'} há mais de ${STALE_DAYS} dias sem responsável.</strong></p>` : ''}<div class="report-list">${openReports().length ? openReports().sort((a,b) => (idle(b) > STALE_DAYS ? idle(b) : 0) - (idle(a) > STALE_DAYS ? idle(a) : 0) || ({alta:0,média:1,baixa:2,pendente:3}[a.priority] - {alta:0,média:1,baixa:2,pendente:3}[b.priority])).map(reportCard).join('') : '<p>Nenhum relato para avaliar.</p>'}</div>
+    <div class="section-heading"><h2>Relatos para avaliar</h2><button class="plain-action" data-view="relatos">Ver todos →</button></div>${stale ? `<p role="status"><strong>${stale} relato${stale === 1 ? ' parado' : 's parados'} há mais de ${STALE_DAYS} dias sem responsável.</strong></p>` : ''}${filterBar()}<div class="report-list">${openReports().filter(bySource).length ? openReports().filter(bySource).sort((a,b) => (idle(b) > STALE_DAYS ? idle(b) : 0) - (idle(a) > STALE_DAYS ? idle(a) : 0) || ({alta:0,média:1,baixa:2,pendente:3}[a.priority] - {alta:0,média:1,baixa:2,pendente:3}[b.priority])).map(reportCard).join('') : '<p>Nenhum relato para avaliar.</p>'}</div>
     <div class="section-heading"><h2>Situação das áreas</h2><button class="plain-action" data-view="areas">Ver todas →</button></div><div class="areas-grid">${AREAS.slice(0,4).map(areaCard).join('')}</div>
     <section class="flow"><h2>Como um relato chega aqui</h2><ol><li><strong>A pessoa relata no aplicativo em que trabalha.</strong> O aplicativo registra autor, data e área.</li><li><strong>Codex ou Claude sugere a prioridade.</strong> Você pode corrigir a sugestão e atribuir quem vai resolver.</li><li><strong>Você confirma a cor da área.</strong> Resolver um relato não altera a cor sozinho.</li></ol></section>`;
 }
-function allReports() { return `${heading('Caixa de entrada', 'Relatos da equipe', 'Problemas e melhorias enviados pelos aplicativos, com prioridade sugerida para sua análise.')}<div class="report-list">${openReports().map(reportCard).join('') || '<p>Nenhum relato em aberto.</p>'}</div><section class="flow"><h2>Campos do relato na origem</h2><p><strong>Automáticos:</strong> aplicativo/área, autor identificado pelo login, data e hora, número do relato.</p><p><strong>Preenchidos pela pessoa:</strong> tipo (erro, problema ou melhoria), descrição do que aconteceu ou sugestão, impacto na tarefa.</p><p><strong>Opcionais:</strong> o que tentou fazer, resultado esperado e anexo sem dados de clientes ou notas.</p></section>`; }
-function resolvedReports() { return `${heading('Histórico', 'Relatos resolvidos', 'Continuam guardados. Toque para rever ou reabrir.')}<div class="report-list">${REPORTS.filter(done).map(reportCard).join('') || '<p>Nenhum relato resolvido ainda.</p>'}</div>`; }
+function allReports() { return `${heading('Caixa de entrada', 'Relatos da equipe', 'Problemas e melhorias enviados pelos aplicativos, com prioridade sugerida para sua análise.')}${filterBar()}<div class="report-list">${openReports().filter(bySource).map(reportCard).join('') || '<p>Nenhum relato em aberto.</p>'}</div><section class="flow"><h2>Campos do relato na origem</h2><p><strong>Automáticos:</strong> aplicativo/área, autor identificado pelo login, data e hora, número do relato.</p><p><strong>Preenchidos pela pessoa:</strong> tipo (erro, problema ou melhoria), descrição do que aconteceu ou sugestão, impacto na tarefa.</p><p><strong>Opcionais:</strong> o que tentou fazer, resultado esperado e anexo sem dados de clientes ou notas.</p></section>`; }
+function resolvedReports() { return `${heading('Histórico', 'Relatos resolvidos', 'Continuam guardados. Toque para rever ou reabrir.')}${filterBar()}<div class="report-list">${REPORTS.filter(done).filter(bySource).map(reportCard).join('') || '<p>Nenhum relato resolvido ainda.</p>'}</div>`; }
 function allAreas() { return `${heading('Estado confirmado por você', 'Áreas da loja', 'Todas começam em cinza. A prioridade de um relato não altera automaticamente a cor da área.')}<div class="areas-grid">${AREAS.map(areaCard).join('')}</div>`; }
 function workerForm() {
   return `${heading('Prévia do que a equipe verá', 'Relatar problema ou melhoria', 'O formulário aparece no aplicativo em que a pessoa trabalha, com o mesmo login daquele aplicativo.')}
@@ -73,7 +82,7 @@ function reportDetail(report) {
   return `<div class="detail-wrap"><button class="back" data-back>← Voltar aos relatos</button><article class="detail-card"><p class="eyebrow">Relato ilustrativo #${report.id}</p><h1>${esc(report.title)}</h1><p>${esc(report.description)}</p>
     <dl><div><dt>Área · origem</dt><dd>${esc(report.area)} · ${esc(report.source)}</dd></div><div><dt>Tipo</dt><dd>${esc(report.kind)}</dd></div><div><dt>Enviado por</dt><dd>${esc(report.reporter)}</dd></div><div><dt>Quando</dt><dd>${esc(report.when)}</dd></div><div><dt>Impacto informado</dt><dd>${esc(report.impact)}</dd></div><div><dt>Responsável por resolver</dt><dd>${esc(report.owner)}</dd></div></dl>
     <div class="priority-box"><b>Prioridade ${LABELS[report.priority]} · sugestão da IA</b><p>${esc(report.reason)}</p></div>
-    <h2>Sua decisão</h2><p>Você revisa a prioridade e define quem resolve. A cor da área é confirmada separadamente.</p>${live ? `<form id="triage-report" class="example-form"><label>Prioridade<select name="priority"><option value="high">Alta</option><option value="medium">Média</option><option value="low">Baixa</option></select></label><label>Quem resolve?<input name="assignee" maxlength="120" value="${esc(report.owner==='A definir'?'':report.owner)}"></label><label>Andamento<select name="status"><option value="new">Novo</option><option value="reviewing">Em análise</option><option value="assigned">Atribuído</option><option value="resolved">Resolvido</option></select></label><button class="form-submit" type="submit">Salvar triagem</button></form>` : '<p class="hint">Nesta prévia, os controles não gravam dados.</p>'}</article></div>`;
+    ${context(report) ? `<p class="report-context">${esc(context(report))}</p>` : ''}${isPeak(report.created) ? '<p><span class="peak">Horário de pico</span></p>' : ''}<button type="button" class="copy-ai" data-copy>Copiar para IA</button>${live ? `<form id="owner-note" class="example-form"><label>Recado para quem relatou<input name="note" maxlength="140" value="${esc(report.note)}" placeholder="Sem nome de cliente ou pedido"></label><button class="form-submit" type="submit">Salvar recado</button><p role="status"></p></form>` : ''}<h2>Sua decisão</h2><p>Você revisa a prioridade e define quem resolve. A cor da área é confirmada separadamente.</p>${live ? `<form id="triage-report" class="example-form"><label>Prioridade<select name="priority"><option value="high">Alta</option><option value="medium">Média</option><option value="low">Baixa</option></select></label><label>Quem resolve?<input name="assignee" maxlength="120" value="${esc(report.owner==='A definir'?'':report.owner)}"></label><label>Andamento<select name="status"><option value="new">Novo</option><option value="reviewing">Em análise</option><option value="assigned">Atribuído</option><option value="resolved">Resolvido</option></select></label><button class="form-submit" type="submit">Salvar triagem</button></form>` : '<p class="hint">Nesta prévia, os controles não gravam dados.</p>'}</article></div>`;
 }
 function areaDetail(name) {
   const reports = REPORTS.filter((report) => report.area === name);
@@ -104,7 +113,7 @@ async function loadLive() {
   try {
     if (await panelApi.owner() !== true) { panelApi.logout(); return loginScreen('Este login não tem acesso ao painel.'); }
     const [reports,areas] = await Promise.all([panelApi.reports(),panelApi.areas()]);
-    REPORTS = reports.map((row) => ({ id:row.id, created:row.created_at, blocked:row.impact==='blocked', status:row.report_status, rawPriority:row.confirmed_priority || row.suggested_priority, area:row.area || 'A classificar', source:({receiving:'App da Conferência',delivery:'App de Entregas',schedule:'App da Agenda'})[row.source_app], kind:({error:'Erro',workflow_issue:'Problema',improvement:'Melhoria'})[row.kind], title:row.description.slice(0,70), description:row.description, impact:({blocked:'Impediu a tarefa',delayed:'Atrasou a tarefa',workaround:'Conseguiu continuar de outro jeito',no_impact:'Sem impacto'})[row.impact], priority:({high:'alta',medium:'média',low:'baixa'})[row.confirmed_priority || row.suggested_priority] || 'pendente', reason:row.suggestion_reason || 'Ainda não avaliado.', reporter:row.reporter_label || 'Usuário identificado', when:new Date(row.created_at).toLocaleString('pt-BR'), owner:row.assignee || 'A definir', progress:({new:'Novo',reviewing:'Em análise',assigned:'Atribuído',resolved:'Resolvido',closed:'Fechado'})[row.report_status] }));
+    REPORTS = reports.map((row) => ({ id:row.id, sourceApp:row.source_app, screen:row.tela_origem, lastButton:row.ultimo_botao, note:row.recado_dono || '', created:row.created_at, blocked:row.impact==='blocked', status:row.report_status, rawPriority:row.confirmed_priority || row.suggested_priority, area:row.area || 'A classificar', source:({receiving:'App da Conferência',delivery:'App de Entregas',schedule:'App da Agenda'})[row.source_app], kind:({error:'Erro',workflow_issue:'Problema',improvement:'Melhoria'})[row.kind], title:row.description.slice(0,70), description:row.description, impact:({blocked:'Impediu a tarefa',delayed:'Atrasou a tarefa',workaround:'Conseguiu continuar de outro jeito',no_impact:'Sem impacto'})[row.impact], priority:({high:'alta',medium:'média',low:'baixa'})[row.confirmed_priority || row.suggested_priority] || 'pendente', reason:row.suggestion_reason || 'Ainda não avaliado.', reporter:row.reporter_label || 'Usuário identificado', when:new Date(row.created_at).toLocaleString('pt-BR'), owner:row.assignee || 'A definir', progress:({new:'Novo',reviewing:'Em análise',assigned:'Atribuído',resolved:'Resolvido',closed:'Fechado'})[row.report_status] }));
     areaRows = areas; $('#nav-count').textContent = String(openReports().length);
     ownerAuthorized = true; document.querySelector('.side-nav').hidden = false; $('#refresh').hidden = false; render();
   } catch (error) { if (ownerAuthorized && panelApi.loggedIn()) alert('Não deu para atualizar: ' + error.message); else loginScreen(error.message); }
@@ -123,6 +132,10 @@ document.addEventListener('submit', async (event) => {
     event.preventDefault(); const values = new FormData(event.target);
     try { await panelApi.confirm(selected.name,values.get('color'),String(values.get('evidence')).trim()); areaRows = await panelApi.areas(); render(); } catch (error) { alert(error.message); }
   }
+  if (event.target.id === 'owner-note') {
+    event.preventDefault(); const form = event.target, text = String(new FormData(form).get('note')).trim();
+    try { await panelApi.recado(selected.id, text); REPORTS.find((item) => String(item.id) === String(selected.id)).note = text; form.querySelector('[role="status"]').textContent = 'Recado salvo.'; } catch (error) { alert(error.message); }
+  }
   if (event.target.id === 'triage-report') {
     event.preventDefault(); const values = new FormData(event.target);
     try { await panelApi.triage(selected.id,values.get('priority'),values.get('assignee'),values.get('status')); await loadLive(); } catch (error) { alert(error.message); }
@@ -131,6 +144,12 @@ document.addEventListener('submit', async (event) => {
 document.addEventListener('click', (event) => {
   if (live && !ownerAuthorized) return;
   const button = event.target.closest('button'); if (!button) return;
+  if (button.dataset.src !== undefined) { sourceFilter = button.dataset.src; render(); return; }
+  if (button.hasAttribute('data-copy')) {
+    const report = REPORTS.find((item) => String(item.id) === String(selected.id));
+    navigator.clipboard.writeText(summaryForAI(report)).then(() => { button.textContent = 'Copiado ✓'; }, () => alert('Não foi possível copiar.'));
+    return;
+  }
   if (button.dataset.view) { selected = null; view = button.dataset.view; render(); }
   else if (button.dataset.report) { selected = { type:'report', id:button.dataset.report }; render(); }
   else if (button.dataset.area) { selected = { type:'area', name:button.dataset.area }; render(); }

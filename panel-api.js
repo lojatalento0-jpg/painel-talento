@@ -26,5 +26,6 @@ export const panelApi = {
   reports: () => request('/rest/v1/improvement_reports?select=*&order=created_at.desc&limit=200'),
   areas: () => request('/rest/v1/status_projetos?select=*&order=projeto.asc'),
   confirm: (area,color,evidence) => request('/rest/v1/rpc/confirm_area_color', { method:'POST', body:JSON.stringify({p_area:area,p_color:color,p_evidence:evidence}) }),
+  recado: (id,text) => request('/rest/v1/rpc/salvar_recado', { method:'POST', body:JSON.stringify({p_id:id,p_recado:text}) }),
   triage: (id,priority,assignee,status) => request('/rest/v1/rpc/triage_improvement_report', { method:'POST', body:JSON.stringify({p_id:id,p_priority:priority,p_assignee:assignee,p_status:status}) }),
 };
